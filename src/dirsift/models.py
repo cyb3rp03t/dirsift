@@ -94,7 +94,7 @@ class Entry(BaseModel):
 class Ioc(BaseModel):
     """An indicator lifted out of a file's contents."""
 
-    ioc_type: str  # ipv4, ipv6, url, domain, email, btc, secret, mutex, path
+    ioc_type: str  # ipv4, ipv6, url, domain, email, btc, secret, mutex, path, hash
     value: str
     defanged: str
     source_url: str
@@ -165,7 +165,7 @@ class ScanError(BaseModel):
 class RoleCandidate(BaseModel):
     """One job the directory may be doing, and what in the run suggests it."""
 
-    role: str  # distribution, panel, drop, phishing, toolkit
+    role: str  # distribution, panel, drop, phishing, toolkit, agent
     score: int = 0
     reasons: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)  # paths under the root
