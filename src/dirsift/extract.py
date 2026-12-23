@@ -669,29 +669,6 @@ def _is_interesting_ip(raw: str) -> bool:
     )
 
 
-#: A SHA256 a file states under its own key, as ``"sha256": "..."`` or
-#: ``expected_sha256 = ...``. The ``sha256:...`` of a lock file or an image
-#: digest is left alone: it names a public package, and there are thousands.
-_STATED_SHA256 = re.compile(
-    r"(?<![A-Za-z0-9])(?:[a-z]+_)?sha-?256[\"']?(?:\s*=\s*|\s*:\s+|(?<=[\"'])\s*:\s*)[\"']?"
-    r"(?P<digest>[0-9a-f]{64})(?![0-9a-f])",
-    re.I,
-)
-
-#: Published programs a stated hash can name, from their own release manifests.
-#: The hash is what the file says, not what DirSift computed.
-KNOWN_SHA256 = {
-    "591a7a90a873d78f7498fafae03e422f8ec76fd14790e298f9428e32e41d2e7d":
-        "Oktos 0.3.0 teamserver, linux-amd64",
-    "cb52d32020a7d2104823906b723b214ad2fb70a8ff076d8385bc41c9115e592a":
-        "Oktos 0.3.0 teamserver, linux-arm64",
-    "495926a31cd4c0633a02e24ae9feb97011e8748b96414291a3151e6c888e0a58":
-        "Oktos 0.2.0 teamserver, linux-amd64",
-    "3b1237fdec574e748ad492904eef920d6762535e453869c868a3f084b6923f5a":
-        "Oktos 0.2.0 teamserver, linux-arm64",
-}
-
-
 def extract_iocs(text: str, source_url: str) -> list[Ioc]:
     """Lift indicators out of one file's text. Deduped within the file."""
     if not text:
@@ -885,10 +862,6 @@ def extract_iocs(text: str, source_url: str) -> list[Ioc]:
             continue
         add("secret", match.group(0).strip(), *match.span(), label="credential_pair")
 
-    for match in _STATED_SHA256.finditer(working):
-        digest = match.group("digest").lower()
-        add("hash", digest, *match.span("digest"), label=KNOWN_SHA256.get(digest, "stated sha256"))
-
     for match in _MUTEX.finditer(working):
         add("mutex", match.group(0), *match.span())
 
@@ -924,7 +897,7 @@ def dedupe_iocs(iocs: list[Ioc]) -> list[Ioc]:
                 kept.sources.append(url)
     order = {
         "ipv4": 0, "ipv6": 1, "url": 2, "domain": 3, "email": 4, "secret": 5,
-        "btc": 6, "eth": 7, "xmr": 8, "mutex": 9, "registry": 10, "path": 11, "hash": 12,
+        "btc": 6, "eth": 7, "xmr": 8, "mutex": 9, "registry": 10, "path": 11,
     }
     return sorted(out.values(), key=lambda i: (order.get(i.ioc_type, 99), i.value))
 

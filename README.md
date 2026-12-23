@@ -72,8 +72,8 @@ next build with, without ever running a sample.
   command-shaped strings and sits at the top of the tree is ranked first, with
   the reasons shown. It is a candidate, not a verdict.
 - **Guesses what the box is for.** Distribution server, panel, data drop,
-  phishing kit, toolkit or AI agent's box, each as a candidate with a score, the
-  reasons and the files behind it, from the names and kinds it already has.
+  phishing kit or toolkit, each as a candidate with a score, the reasons and the
+  files behind it, from the names and kinds it already has.
 - **Extracts indicators.** Addresses, URLs, domains, credential shapes, mutexes,
   registry keys and paths, each with the line it came from, deduped across
   defanged and live spellings, and defanged on the way out. Each one carries a
@@ -375,7 +375,6 @@ The report (section 2.1) and the terminal summary lead with a guess:
 | `drop` | Where stolen data lands: stealer logs, folders named after victims, dumps |
 | `phishing` | A phishing kit, or what it wrote: a cloned page, its form handler, its results |
 | `toolkit` | What the operator carries: tunnels, credential dumpers, scanners |
-| `agent` | A box an AI agent works from: its own files and MCP setup, with C2 files or attack tools beside them |
 
 Each role gets a score, the reasons that set it and the files behind them. With
 no role at 50 or above the answer is unclear, and two close roles are reported
@@ -383,15 +382,6 @@ as mixed. It is worked out from file and folder names, the kinds the classifier
 gave them and the indicators already extracted. No request is made for it and
 no file is read again. The STIX export names the same roles as infrastructure
 types.
-
-Agent files are common in honest work. A `.hermes` folder, a `SKILL.md` and an
-MCP setup together stay below 50, so they never lead on their own; it takes a C2
-file or an attack tool in the same listing.
-
-A file can also name a program by hash. DirSift lifts a SHA256 written under its
-own key (`"sha256": "..."`) as a `hash` indicator and, when it is a published
-Oktos server, says which release. The hash is the file's claim, not something
-DirSift computed, so it stays out of the generated rules and block lists.
 
 Tool names are cheap. A file called `mimikatz.exe` is a file someone named
 that; check the bytes before believing it.
