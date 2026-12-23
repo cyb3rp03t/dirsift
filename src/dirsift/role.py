@@ -19,11 +19,11 @@ from collections.abc import Callable
 from typing import NamedTuple
 from urllib.parse import unquote, urlparse
 
-from .extract import execution_tells
+from .extract import KNOWN_SHA256, execution_tells
 from .models import Entry, HostRole, Kind, RoleCandidate, ScanResult
 
 #: The roles, in the order ties are broken.
-ROLES = ("distribution", "panel", "drop", "phishing", "toolkit")
+ROLES = ("distribution", "panel", "drop", "phishing", "toolkit", "agent")
 
 #: What each role is called in STIX's infrastructure type vocabulary.
 STIX_TYPES = {
@@ -32,6 +32,7 @@ STIX_TYPES = {
     "drop": "exfiltration",
     "phishing": "phishing",
     "toolkit": "staging",
+    "agent": "staging",
 }
 
 #: Every threshold the guess uses, in one place.
@@ -88,6 +89,12 @@ SIGNALS = (
     Signal("panel", "panel_config", 15, "panel configuration or a database dump"),
     # The usual folders of a PHP panel; common elsewhere too.
     Signal("panel", "panel_dirs", 10, "a panel's folder layout"),
+    # A stated hash that matches a published C2 server settles the product.
+    Signal("panel", "known_c2", 40, "a file states the hash of {detail}"),
+    # The usual name of a C2 server program; more than one product uses it.
+    Signal("panel", "teamserver", 25, "a program named teamserver"),
+    # The operator's own list of machines under control.
+    Signal("panel", "c2_export", 25, "a list of C2 sessions"),
     # Many folders named after machines is the clearest sign of a drop.
     Signal("drop", "victims", 25, "many folders named like victims"),
     # Stealer logs have fixed names; each one adds, three are enough.
@@ -114,6 +121,19 @@ SIGNALS = (
         "named like {detail}; names are cheap, check the bytes before believing it",
         cap=60,
     ),
+    # An agent's own files. Plenty of people run one for honest work, so these
+    # and the MCP setup together stay under the lead on purpose.
+    Signal(
+        "agent",
+        "agent_files",
+        15,
+        "files an AI agent keeps: {detail}; common in honest work too",
+        cap=30,
+    ),
+    Signal("agent", "mcp", 15, "an MCP server or client setup"),
+    # What turns an agent's folder into an operator's. Counted beside it only.
+    Signal("agent", "agent_c2", 30, "C2 files beside the agent's"),
+    Signal("agent", "agent_tools", 20, "attack tools beside the agent's: {detail}"),
 )
 
 EXECUTABLE_KINDS = {Kind.PE, Kind.ELF, Kind.MACHO}
@@ -146,7 +166,17 @@ TOOLS = (
     "mimikatz", "rubeus", "sharphound", "adfind", "lazagne", "procdump", "psexec", "nc",
     "nc64", "ncat", "chisel", "ligolo", "frpc", "frps", "gost", "plink", "ngrok", "rclone",
     "anydesk", "winpeas", "linpeas", "nmap", "masscan", "sliver", "havoc", "beacon",
-    "cobaltstrike",
+    "cobaltstrike", "fscan", "gogo", "iox", "stowaway", "vshell",
+)
+
+#: Folders and files an AI agent keeps about itself, by exact name.
+AGENT_NAMES = {".hermes", ".openclaw", "skill.md", "memory.md", "soul.md"}
+MCP_NAMES = {"mcp.json", ".mcp.json"}
+#: What an MCP setup or client says in its own text.
+MCP_TELLS = ("mcpservers", "tools/call", "tools/list")
+#: A C2's session list, saved under the product's name.
+C2_EXPORT = re.compile(
+    r"^(?:oktos|vshell|sliver|havoc|cobaltstrike)[-_](?:sessions?|beacons?|hosts?)(?![a-z])", re.I
 )
 
 #: Names a victim's folder or archive is given: a bracketed country code, an
@@ -279,6 +309,31 @@ def _panel_dirs(run: _Run) -> Hit | None:
     return _hit(run, [e for e in run.dirs if _name(e) in PANEL_DIRS])
 
 
+def _known_c2(run: _Run) -> Hit | None:
+    entries: list[Entry] = []
+    names: list[str] = []
+    for ioc in run.result.iocs:
+        name = KNOWN_SHA256.get(ioc.value) if ioc.ioc_type == "hash" else None
+        if name is None:
+            continue
+        names.append(name)
+        for url in ioc.sources or [ioc.source_url]:
+            entry = run.by_url.get(url)
+            if entry is not None and entry not in entries:
+                entries.append(entry)
+    return _hit(run, entries, detail="; ".join(names))
+
+
+def _teamserver(run: _Run) -> Hit | None:
+    return _hit(
+        run, [e for e in run.files if e.kind in EXECUTABLE_KINDS and _stem(e) == "teamserver"]
+    )
+
+
+def _c2_export(run: _Run) -> Hit | None:
+    return _hit(run, [e for e in run.files if C2_EXPORT.search(e.name)])
+
+
 # -- drop ---------------------------------------------------------------------------
 
 
@@ -362,6 +417,40 @@ def _tools(run: _Run) -> Hit | None:
     return _hit(run, matched, count=len(names), detail=", ".join(names))
 
 
+# -- agent --------------------------------------------------------------------------
+
+
+def _agent_files(run: _Run) -> Hit | None:
+    matched = [e for e in run.result.entries if _name(e) in AGENT_NAMES]
+    names = list(dict.fromkeys(e.name for e in matched))
+    return _hit(run, matched, count=len({name.lower() for name in names}), detail=", ".join(names))
+
+
+def _mcp(run: _Run) -> Hit | None:
+    return _hit(
+        run,
+        [
+            e for e in run.files
+            if _name(e) in MCP_NAMES
+            or (
+                e.kind in CODE_KINDS
+                and any(tell in (e.text_preview or "").lower() for tell in MCP_TELLS)
+            )
+        ],
+    )
+
+
+def _agent_c2(run: _Run) -> Hit | None:
+    if not (_agent_files(run) or _mcp(run)):
+        return None
+    hits = [hit for hit in (_known_c2(run), _teamserver(run), _c2_export(run)) if hit]
+    return Hit([path for hit in hits for path in hit.evidence]) if hits else None
+
+
+def _agent_tools(run: _Run) -> Hit | None:
+    return _tools(run) if _agent_files(run) or _mcp(run) else None
+
+
 DETECTORS: dict[str, Callable[[_Run], Hit | None]] = {
     "executables": _executables,
     "builds": _builds,
@@ -373,6 +462,9 @@ DETECTORS: dict[str, Callable[[_Run], Hit | None]] = {
     "web_files": _web_files,
     "panel_config": _panel_config,
     "panel_dirs": _panel_dirs,
+    "known_c2": _known_c2,
+    "teamserver": _teamserver,
+    "c2_export": _c2_export,
     "victims": _victims,
     "stealer_names": _stealer_names,
     "mostly_data": _mostly_data,
@@ -382,6 +474,10 @@ DETECTORS: dict[str, Callable[[_Run], Hit | None]] = {
     "form_handler": _form_handler,
     "cloned_layout": _cloned_layout,
     "tools": _tools,
+    "agent_files": _agent_files,
+    "mcp": _mcp,
+    "agent_c2": _agent_c2,
+    "agent_tools": _agent_tools,
 }
 
 
@@ -450,5 +546,6 @@ def guess_role(result: ScanResult, candidates) -> HostRole:
     return HostRole(
         lead=_lead(ranked),
         candidates=ranked,
-        victim_data_warning=drop >= LIMITS["lead"],
+        # A session list names the machines under control: other people's.
+        victim_data_warning=drop >= LIMITS["lead"] or _c2_export(run) is not None,
     )

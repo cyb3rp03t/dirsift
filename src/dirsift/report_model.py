@@ -65,7 +65,7 @@ TYPE_LABEL = {
     "ipv4": "IPv4", "ipv6": "IPv6", "url": "URL", "domain": "Domain",
     "email": "Email-shaped", "secret": "Secret", "btc": "Bitcoin-shaped",
     "eth": "Ethereum-shaped", "xmr": "Monero-shaped", "mutex": "Mutex",
-    "registry": "Registry key", "path": "Windows path",
+    "registry": "Registry key", "path": "Windows path", "hash": "Stated SHA256",
 }
 
 HOME_DOT_NAMES = frozenset({
